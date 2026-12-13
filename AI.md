@@ -1,25 +1,19 @@
-# AI assistance record
+# AI assistance
 
-Codex generated implementation code, tests, setup files, documentation and the captioned walkthrough from the supplied brief and frontend archive. The original request was to use the existing AI agent page for the UI of the ViralLens full-stack take-home. The brief required TypeScript, Next.js, Tailwind, Express, private document chat with RAG, a runnable repo, and an explanation of trade-offs. No other document-chat implementation was supplied.
+Codex helped implement the application, tests, documentation and captioned demo. The landing page adapts the supplied Magic UI marketing template. The document workspace, ingestion, retrieval and citation logic were built for Lens.
 
-## Main implementation prompts and decisions (condensed)
+## Main prompts, condensed
 
-- Inspect the existing app. Preserve the visual language while building document chat from scratch.
-- Make a wrong answer less likely than an explicit refusal. Cite exact evidence. Keep private content scoped to the session owner. Handle replacements and deletion during an outstanding request.
-- Exercise the workflow with independent accounts and revised PDFs. Report which checks actually ran.
+- Retain the existing landing page and give sign-up, sign-in, document management and chat separate routes.
+- Restrict search to the session owner. Reject unsupported citations and handle replacement or deletion during generation.
+- Use TypeScript, Express, Next.js, Supabase Postgres and OpenAI. Test the provider contract without sending private documents.
 
-The exact system prompt used by the application is in api/rag.ts alongside the model options and evidence checks.
+The [runtime prompt and response schema](api/rag.ts) define how the model handles untrusted text, conflicting evidence and citations.
 
-## A correction caught during development
+## A mistake caught in review
 
-Codex initially passed isEvalSupported to PDF.js. The installed version rejected that field with TypeScript error TS2353. Removing the obsolete option fixed the type check. A Chromium walkthrough then uploaded two versions of a two-page PDF and confirmed the extracted amount changed from 30 to 45 days on page 2. This verifies the extraction example, not arbitrary PDF safety.
+The first implementation retained only the template’s hero and theme. Comparing the rendered home page with the supplied source exposed the missing navigation, slideshow, FAQ and footer. The revised version restores those sections and moves authentication to dedicated routes. Chromium checks covered mobile and desktop layouts, theme switching, FAQ interaction and the demo player.
 
-## Hosted revision
+## Verification scope
 
-The follow-up requested an OpenAI and Supabase setup, with account connections deferred. Codex replaced SQLite and Ollama with PostgreSQL, pgvector and OpenAI structured responses. The application prompt lives in api/rag.ts. Preview fixtures simulate the provider and are excluded from the production image. The setup has not been deployed.
-
-## Landing page and preview revision
-
-The user asked to restore the complete landing page and keep claims specific to Lens. The initial implementation kept only the hero and theme. Reviewing the supplied home page against the rendered application showed that the comparison, FAQ, slideshow, video and footer sections were missing. The revision separates marketing, sign-up, login, document management and chat. It uses actual product screenshots, sample questions, usage limits and disclosure of providers in place of invented testimonials or certification claims.
-
-The preview now searches arbitrary uploaded text locally. Only automated provider tests use the deterministic OpenAI transport. The walkthrough was captured in Chromium using the local excerpt path.
+[Integration tests](api/test.ts) exercise PostgreSQL and pgvector in PGlite using the restricted application role. The OpenAI SDK receives simulated HTTP responses. The video uses local excerpt retrieval. Neither establishes live model quality.
