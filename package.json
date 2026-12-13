@@ -1,11 +1,14 @@
 {
- "name":"lens",
- "private":true,
- "scripts":{
- "setup":"npm ci --prefix api && npm ci --prefix web && npm run build --prefix web",
- "test":"npm test --prefix api",
- "preview":"cd api && node preview.ts",
- "start":"cd api && node --env-file-if-exists=../.env server.ts",
- "migrate":"cd api && node --env-file-if-exists=../.env db.ts"
- }
+  "name": "lens",
+  "private": true,
+  "engines": { "node": ">=24.10 <25" },
+  "workspaces": ["api", "web"],
+  "scripts": {
+    "build": "npm run build --workspace web",
+    "test": "npm test --workspace api",
+    "typecheck": "npm run typecheck --workspace api && npm run typecheck --workspace web",
+    "preview": "cd api && node preview.ts",
+    "start": "cd api && node server.ts",
+    "migrate": "cd api && node db.ts"
+  }
 }

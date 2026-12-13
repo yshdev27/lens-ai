@@ -4,7 +4,8 @@
   "scripts": {
     "test": "node --test test.ts",
     "start": "node server.ts",
-    "migrate": "node db.ts"
+    "migrate": "node db.ts",
+    "typecheck": "tsc --noEmit"
   },
   "type": "module",
   "dependencies": {
