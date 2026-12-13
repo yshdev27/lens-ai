@@ -13,3 +13,7 @@ The exact system prompt used by the application is in api/rag.ts alongside the m
 ## A correction caught during development
 
 Codex initially passed isEvalSupported to PDF.js. The installed version rejected that field with TypeScript error TS2353. Removing the obsolete option fixed the type check. A Chromium walkthrough then uploaded two versions of a two-page PDF and confirmed the extracted amount changed from 30 to 45 days on page 2. This verifies the extraction example, not arbitrary PDF safety.
+
+## Hosted revision
+
+The follow-up requested an OpenAI and Supabase setup, with account connections deferred. Codex replaced SQLite and Ollama with PostgreSQL, pgvector and OpenAI structured responses. The application prompt lives in api/rag.ts. Preview fixtures simulate the provider and are excluded from the production image. The setup has not been deployed.

@@ -80,3 +80,38 @@ test("Postgres and OpenAI API contract", async (t) => {
   assert.equal((await a("docs")).status, 401);
   assert.equal((await a("login", credentials)).status, 200);
 });
+
+test("vector ranking and transaction rollback", async (t) => {
+  const { db } = await fixture();
+  t.after(async () => {
+    await db.close();
+  });
+  const id = (
+    await db.query<{ id: string }>(
+      "insert into lens.users(email,password) values('one','hash') returning id",
+    )
+  ).rows[0].id;
+  const vector = [1, ...Array(1535).fill(0)];
+  const parts = JSON.stringify([
+    { body: "Unrelated", page: 1, embedding: [0, 1, ...Array(1534).fill(0)] },
+    { body: "Relevant", page: 2, embedding: vector },
+  ]);
+  const statement = "select lens.replace_document($1,$2,$3,$4) as id";
+  const doc = (
+    await db.query<{ id: string }>(statement, [id, "doc", null, parts])
+  ).rows[0].id;
+  await assert.rejects(
+    db.query(statement, [
+      id,
+      "doc",
+      doc,
+      JSON.stringify([{ body: "bad", page: 1, embedding: [1] }]),
+    ]),
+  );
+  const hits = await db.query<{ body: string }>(
+    "select * from lens.retrieve($1,$2,$3)",
+    [id, "synonym", JSON.stringify(vector)],
+  );
+  assert.equal(hits.rows[0].body, "Relevant");
+  assert.equal(hits.rows.length, 2);
+});

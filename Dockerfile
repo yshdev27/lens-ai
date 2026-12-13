@@ -8,9 +8,9 @@ RUN npm run build
 FROM node:24-bookworm-slim
 WORKDIR /app/api
 COPY api/package*.json ./
-RUN npm ci && mkdir /data && chown node:node /data
-COPY api/ ./
+RUN npm ci --omit=dev
+COPY api/server.ts api/rag.ts api/db.ts api/schema.sql ./
 COPY --from=frontend /app/web/out /app/web/out
-ENV HOST=0.0.0.0 DB_PATH=/data/lens.sqlite
+ENV NODE_ENV=production
 USER node
 CMD ["node","server.ts"]

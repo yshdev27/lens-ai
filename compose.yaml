@@ -1,32 +1,12 @@
 services:
-  model:
-    image: ollama/ollama:latest
-    volumes:
-      - models:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-  download:
-    image: ollama/ollama:latest
-    environment:
-      OLLAMA_HOST: http://model:11434
-    command: ["pull", "qwen2.5:3b"]
-    depends_on:
-      model:
-        condition: service_healthy
   app:
     build: .
     environment:
-      OLLAMA_URL: http://model:11434
+      DATABASE_URL: ${DATABASE_URL:?Set the Supabase connection string}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set the server-side key}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      SUPABASE_CA_CERT: ${SUPABASE_CA_CERT:-}
+      NODE_ENV: development
+      PORT: 3000
     ports:
       - "127.0.0.1:3000:3000"
-    volumes:
-      - documents:/data
-    depends_on:
-      download:
-        condition: service_completed_successfully
-volumes:
-  documents:
-  models:

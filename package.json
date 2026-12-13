@@ -1,0 +1,11 @@
+{
+ "name":"lens",
+ "private":true,
+ "scripts":{
+ "setup":"npm ci --prefix api && npm ci --prefix web && npm run build --prefix web",
+ "test":"npm test --prefix api",
+ "preview":"cd api && node fixtures.ts",
+ "start":"cd api && node --env-file-if-exists=../.env server.ts",
+ "migrate":"cd api && node --env-file-if-exists=../.env db.ts"
+ }
+}

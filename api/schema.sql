@@ -25,7 +25,7 @@ returns uuid language plpgsql set search_path = lens,extensions,public as $$
 declare next_id uuid;
 begin
  perform 1 from lens.users where id=who for update;
- if (select id from lens.docs where owner=who and name=filename) is distinct from expected then
+ if (select id from lens.docs where owner=who and name=filename for update) is distinct from expected then
    raise exception 'Version changed' using errcode='P0002';
  end if;
  if jsonb_array_length(parts)=0 then raise exception 'No passages'; end if;
@@ -53,3 +53,8 @@ language sql stable set search_path = lens,extensions,public as $$
 $$;
 revoke all on all tables in schema lens from public;
 revoke execute on all functions in schema lens from public;
+
+-- A shared ceiling limits spend even if visitors create multiple accounts.
+create table if not exists lens.daily_usage(
+ day date primary key, passages integer not null, questions integer not null);
+revoke all on lens.daily_usage from public;

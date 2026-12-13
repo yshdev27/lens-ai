@@ -11,7 +11,7 @@ import {
   BookOpen,
 } from "lucide-react";
 type Doc = { id: string; name: string };
-type Workspace = { email: string; docs: Doc[] };
+type Workspace = { preview: boolean; email: string; docs: Doc[] };
 type Turn = {
   question: string;
   text: string;
@@ -189,8 +189,10 @@ export default function Home() {
           }}
         />
         <p className="text-xs text-slate-500">
-          PDF or TXT · 20 MB max. Same filename replaces a document. OpenAI
-          processes extracted text and questions.
+          PDF or TXT · 20 MB max. Same filename replaces a document.{" "}
+          {space.preview
+            ? "No data leaves this preview."
+            : "OpenAI processes extracted text and questions."}
         </p>
         <h2 className="text-xs uppercase font-semibold tracking-wider text-slate-500">
           Documents · {space.docs.length}
@@ -221,7 +223,11 @@ export default function Home() {
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
         <header className="p-5 border-b flex justify-between items-center text-sm">
           <strong>All documents</strong>
-          <span className="text-slate-500">OpenAI · Cited answers</span>
+          <span className="text-slate-500">
+            {space.preview
+              ? "Preview · Simulated AI"
+              : "OpenAI · Cited answers"}
+          </span>
         </header>
         <div className="flex-1 overflow-auto p-6">
           {!turns.length && (

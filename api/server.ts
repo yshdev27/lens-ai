@@ -8,9 +8,23 @@ import OpenAI from "openai";
 import { intelligence, extract, passages, empty } from "./rag.ts";
 const derive = promisify(scrypt);
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
-export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
+export function createApp(
+  db: Database,
+  ai: ReturnType<typeof intelligence>,
+  preview = false,
+) {
   async function one(sql: string, ...params: unknown[]) {
     return (await db.query(sql, params)).rows[0];
+  }
+  async function reserve(passages: number, questions: number) {
+    return one(
+      `insert into lens.daily_usage as usage(day,passages,questions)
+ values((now() at time zone 'UTC')::date,$1,$2)
+ on conflict(day) do update set passages=usage.passages+$1, questions=usage.questions+$2
+ where usage.passages+$1<=5000 and usage.questions+$2<=300 returning day`,
+      passages,
+      questions,
+    );
   }
   const app = express();
   if (process.env.RAILWAY_ENVIRONMENT_ID) app.set("trust proxy", 1);
@@ -111,6 +125,7 @@ export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
   app.get("/api/docs", async (_, res) =>
     res.json({
       email: res.locals.email,
+      preview,
       docs: (
         await db.query(
           "select id,name from lens.docs where owner=$1 order by created desc",
@@ -158,20 +173,20 @@ export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
       try {
         pages = await extract(name, req.file.buffer);
       } catch {
-        return res
-          .status(422)
-          .json({
-            error: "Use a readable PDF up to 500 pages or a UTF-8 TXT file.",
-          });
+        return res.status(422).json({
+          error: "Use a readable PDF up to 500 pages or a UTF-8 TXT file.",
+        });
       }
       const parts = passages(pages);
       if (!parts.length || parts.length > 1000)
-        return res
-          .status(422)
-          .json({
-            error:
-              "No readable text or over 1,000 passages. Try OCR or split this file.",
-          });
+        return res.status(422).json({
+          error:
+            "No readable text or over 1,000 passages. Try OCR or split this file.",
+        });
+      if (!(await reserve(parts.length, 0)))
+        return res.status(429).json({
+          error: "Daily upload limit reached. Try again after midnight UTC.",
+        });
       const vectors = await ai.embed(parts.map((p) => p.body));
       const saved = await one(
         "select lens.replace_document($1,$2,$3,$4) as id",
@@ -197,6 +212,10 @@ export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
       const owner = res.locals.owner;
       if (!(await one("select 1 from lens.docs where owner=$1 limit 1", owner)))
         return res.json(empty);
+      if (!(await reserve(0, 1)))
+        return res.status(429).json({
+          error: "Daily question limit reached. Try again after midnight UTC.",
+        });
       const [vector] = await ai.embed([q]);
       const hits = (
         await db.query("select * from lens.retrieve($1,$2,$3)", [
@@ -216,7 +235,9 @@ export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
         ).rows.length !== ids.length
       )
         return res.status(409).json({ error: "Documents changed. Ask again." });
-      res.json(result);
+      res.json(
+        preview ? { ...result, mode: "Simulated · " + result.mode } : result,
+      );
     },
   );
   const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {
