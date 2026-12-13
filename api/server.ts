@@ -235,9 +235,7 @@ export function createApp(
         ).rows.length !== ids.length
       )
         return res.status(409).json({ error: "Documents changed. Ask again." });
-      res.json(
-        preview ? { ...result, mode: "Simulated · " + result.mode } : result,
-      );
+      res.json(result);
     },
   );
   const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {

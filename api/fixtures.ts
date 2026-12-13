@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import OpenAI from "openai";
 import { intelligence } from "./rag.ts";
 import { createApp } from "./server.ts";
-export async function fixture() {
+export async function temporaryDatabase() {
   const db = new PGlite({ extensions: { vector } });
   await db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
   await db.exec(
@@ -12,6 +12,10 @@ export async function fixture() {
       readFileSync(new URL("./grants.sql", import.meta.url), "utf8") +
       ";set role lens_runtime;",
   );
+  return db;
+}
+export async function fixture() {
+  const db = await temporaryDatabase();
   const state = { fake: false, beforeReply: async () => {}, failEmbed: false };
   const client = new OpenAI({
     apiKey: "fixture",
@@ -58,7 +62,3 @@ export async function fixture() {
   });
   return { db, state, app: createApp(db, intelligence(client), true) };
 }
-if (import.meta.main)
-  (await fixture()).app.listen(3000, "127.0.0.1", () =>
-    console.log("Mock preview at http://127.0.0.1:3000"),
-  );

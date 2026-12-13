@@ -115,3 +115,22 @@ test("vector ranking and transaction rollback", async (t) => {
   assert.equal(hits.rows[0].body, "Relevant");
   assert.equal(hits.rows.length, 2);
 });
+import { localSearch } from "./preview.ts";
+test("local preview finds unfamiliar wording and declines irrelevant questions", async () => {
+  const docs = [
+    {
+      id: "1",
+      name: "manual.txt",
+      page: 1,
+      body: "Press reset. The battery capacity is 80 Wh.",
+    },
+  ];
+  assert.equal(
+    (await localSearch.answer("What is the battery capacity?", docs)).text,
+    "The battery capacity is 80 Wh. [1]",
+  );
+  assert.equal(
+    (await localSearch.answer("What is the warranty period?", docs)).text,
+    refusal,
+  );
+});
