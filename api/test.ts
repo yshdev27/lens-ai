@@ -1,6 +1,7 @@
+import { localSearch } from "./preview.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fixture } from "./fixtures.ts";
+import { fixture, temporaryDatabase } from "./fixtures.ts";
 import { refusal } from "./rag.ts";
 test("Postgres and OpenAI API contract", async (t) => {
   const { db, state, app } = await fixture();
@@ -115,7 +116,6 @@ test("vector ranking and transaction rollback", async (t) => {
   assert.equal(hits.rows[0].body, "Relevant");
   assert.equal(hits.rows.length, 2);
 });
-import { localSearch } from "./preview.ts";
 test("local preview finds unfamiliar wording and declines irrelevant questions", async () => {
   const docs = [
     {
@@ -133,4 +133,34 @@ test("local preview finds unfamiliar wording and declines irrelevant questions",
     (await localSearch.answer("What is the warranty period?", docs)).text,
     refusal,
   );
+});
+
+test("a late upload cannot overwrite a newer revision or restore a deleted file", async (t) => {
+  const db = await temporaryDatabase();
+  t.after(async () => {
+    await db.close();
+  });
+  const {
+    rows: [user],
+  } = await db.query<{ id: string }>(
+    "insert into lens.users(email,password) values('revision@example.org','hash') returning id",
+  );
+  async function publish(expected: string | null, body: string) {
+    const parts = [{ page: 1, body, embedding: Array(1536).fill(0.01) }];
+    const result = await db.query<{ id: string }>(
+      "select lens.replace_document($1,$2,$3,$4) as id",
+      [user.id, "terms.pdf", expected, JSON.stringify(parts)],
+    );
+    return result.rows[0].id;
+  }
+  const original = await publish(null, "30 days");
+  const current = await publish(original, "45 days");
+  await assert.rejects(publish(original, "late revision"), { code: "P0002" });
+  assert.deepEqual((await db.query("select body from lens.chunks")).rows, [
+    { body: "45 days" },
+  ]);
+  await db.query("delete from lens.docs where id=$1", [current]);
+  await assert.rejects(publish(current, "late revision"), { code: "P0002" });
+  assert.equal((await db.query("select id from lens.docs")).rows.length, 0);
+  assert.equal((await db.query("select id from lens.chunks")).rows.length, 0);
 });
