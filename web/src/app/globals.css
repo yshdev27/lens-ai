@@ -304,10 +304,6 @@
     @apply bg-background text-foreground;
   }
 }
-body {
-  font-family: Arial, sans-serif;
-  color: #161b2c;
-}
 button,
 label[for] {
   cursor: pointer;
@@ -339,4 +335,25 @@ button:disabled {
   border: 1px solid #dce0e9;
   border-radius: 12px;
   padding: 12px;
+}
+html {
+  scroll-padding-top: 90px;
+}
+.dark .desk {
+  color: #e6eaf4;
+}
+.dark .desk :is(.bg-white, .bg-slate-50, .bg-blue-50) {
+  background: #181b22;
+}
+.dark .desk :is(.text-slate-500, .text-slate-600) {
+  color: #b6c2d4;
+}
+.dark .desk .text-secondary {
+  color: #85afff;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
 }

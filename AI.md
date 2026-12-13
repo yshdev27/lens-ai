@@ -17,3 +17,9 @@ Codex initially passed isEvalSupported to PDF.js. The installed version rejected
 ## Hosted revision
 
 The follow-up requested an OpenAI and Supabase setup, with account connections deferred. Codex replaced SQLite and Ollama with PostgreSQL, pgvector and OpenAI structured responses. The application prompt lives in api/rag.ts. Preview fixtures simulate the provider and are excluded from the production image. The setup has not been deployed.
+
+## Landing page and preview revision
+
+The user asked to restore the complete landing page and keep claims specific to Lens. The initial implementation kept only the hero and theme. Reviewing the supplied home page against the rendered application showed that the comparison, FAQ, slideshow, video and footer sections were missing. The revision separates marketing, sign-up, login, document management and chat. It uses actual product screenshots, sample questions, usage limits and disclosure of providers in place of invented testimonials or certification claims.
+
+The preview now searches arbitrary uploaded text locally. Only automated provider tests use the deterministic OpenAI transport. The walkthrough was captured in Chromium using the local excerpt path.

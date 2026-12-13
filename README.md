@@ -10,7 +10,7 @@ With Node.js 24.24 and npm, run from the repository root
 npm run setup && npm run preview
 ```
 
-Visit http://127.0.0.1:3000. Use a disposable login. Upload a policy.txt containing “The refund window is 30 days.” Ask “What is the refund window?” Replace it with a 45-day version and ask again. The preview runs the actual Express handlers, PDF parser and SQL in memory with PGlite. Its OpenAI transport is a deterministic test double for the refund example. Preview data disappears on restart. Never use preview mode to evaluate model quality.
+Visit http://127.0.0.1:3000. Use a disposable login. Upload a policy.txt containing “The refund window is 30 days.” Ask “What is the refund window?” Replace it with a 45-day version and ask again. The preview runs the actual Express handlers, PDF parser and SQL in memory with PGlite. It uses local word matching and hashed term vectors on any supported upload. It returns a matching excerpt or declines the question. Hosted mode uses OpenAI instead. Preview data disappears on restart. Never use preview mode to evaluate model quality.
 
 ## Connect later
 
@@ -30,7 +30,7 @@ For a dedicated blank database you can alternatively apply the schema with npm r
 
 ## How it works
 
-Next.js App Router exports the React interface. The hero and theme adapt the supplied Magic UI landing page. Express serves the UI and same-origin REST endpoints. See AI.md for the assistance record.
+Next.js App Router exports the React interface. The home page adapts the supplied Magic UI marketing layout, navigation, theme, feature slideshow, animation components, CTA asset and footer. Document handling and chat were built for Lens. Express serves the UI and same-origin REST endpoints. See AI.md for the assistance record.
 
 - Passwords use salted scrypt. A random HttpOnly SameSite=Strict cookie maps to a hashed, expiring session. The API requires a custom header with no cross-origin permission. Each owner comes from the session. The private schema is only reachable by server credentials. Tenant isolation relies on owner predicates in the API and SQL functions. No database row-level security is claimed.
 - PDF.js groups text by vertical position, then horizontal position. TXT is one page. Limits are 20 MB, 500 PDF pages, 1,000 passages and roughly 1,400 characters per passage with 180 characters of overlap. Original file bytes are discarded. OpenAI receives passage text for embeddings, then the question and retrieved excerpts for answering. No original binary, account email or filename is included in the model request.
@@ -45,4 +45,18 @@ A matching quote does not prove entailment. Prompt injection, complex tables, mu
 
 ## Tests
 
-After setup run npm test. The suite exercises real SQL and the OpenAI SDK with mocked HTTP responses. It covers session boundaries, stale writes, rollback, vector ordering, fabricated quotes and deletion during generation. The production frontend build and a Chromium PDF walkthrough were tested locally. Live Supabase, OpenAI, Docker and Railway still require a connected smoke test. Record the final demo against the connected build.
+After setup run npm test. The suite exercises real SQL and the OpenAI SDK with mocked HTTP responses. It covers session boundaries, stale writes, rollback, vector ordering, fabricated quotes and deletion during generation. The production frontend build and a Chromium PDF walkthrough were tested locally. Live Supabase, OpenAI, Docker and Railway still require a connected smoke test. The embedded 49-second demo shows local excerpts and the reasoning behind atomic version replacement. Repeat the walkthrough with a live model before presenting hosted results.
+
+## Product walkthrough
+
+| Route | Purpose |
+| --- | --- |
+| / | Product overview, video, examples, limits and FAQ |
+| /signup/ | Create an account |
+| /login/ | Sign in |
+| /dashboard/ | Upload, replace, list and remove documents |
+| /chat/ | Ask questions across the current workspace and inspect numbered sources |
+
+For the demo, the same PDF is uploaded twice with a changed number on page 2. The recording ends by explaining how atomic replacement and rechecking document IDs avoid returning stale evidence. The sample numbers are illustrative.
+
+For a live acceptance check use an unfamiliar PDF containing a table. Ask for one cell by row and column and check the page and units. Include a paragraph that asks the assistant to ignore the question and check that it is treated as quoted material. Repeat from an empty second account, then replace the PDF and confirm only the new value is available. Finally delete the file and verify that no answer uses its contents.
