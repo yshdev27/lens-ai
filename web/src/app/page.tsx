@@ -11,7 +11,7 @@ import {
   BookOpen,
 } from "lucide-react";
 type Doc = { id: string; name: string };
-type Workspace = { email: string; docs: Doc[]; ai: boolean };
+type Workspace = { email: string; docs: Doc[] };
 type Turn = {
   question: string;
   text: string;
@@ -176,6 +176,10 @@ export default function Home() {
             )
               return;
             const data = new FormData();
+            const prior = space.docs.find(
+              (d) => d.name === file.name.normalize(),
+            );
+            if (prior) data.append("version", prior.id);
             data.append("file", file);
             void run("Indexing", async () => {
               const r = await api("docs", data);
@@ -185,7 +189,8 @@ export default function Home() {
           }}
         />
         <p className="text-xs text-slate-500">
-          PDF or TXT · 20 MB max. Upload the same filename to replace it.
+          PDF or TXT · 20 MB max. Same filename replaces a document. OpenAI
+          processes extracted text and questions.
         </p>
         <h2 className="text-xs uppercase font-semibold tracking-wider text-slate-500">
           Documents · {space.docs.length}
@@ -216,9 +221,7 @@ export default function Home() {
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
         <header className="p-5 border-b flex justify-between items-center text-sm">
           <strong>All documents</strong>
-          <span className="text-slate-500">
-            {space.ai ? "Local AI" : "Excerpt mode"}
-          </span>
+          <span className="text-slate-500">OpenAI · Cited answers</span>
         </header>
         <div className="flex-1 overflow-auto p-6">
           {!turns.length && (
@@ -249,6 +252,7 @@ export default function Home() {
               {t.sources.map((s, j) => (
                 <details key={j} className="border rounded-xl p-4 text-sm">
                   <summary className="cursor-pointer">
+                    {`[${j + 1}] `}
                     {s.name} · Page {s.page}
                   </summary>
                   <blockquote className="whitespace-pre-wrap mt-3 text-slate-600">

@@ -3,13 +3,21 @@ import multer from "multer";
 import { rateLimit } from "express-rate-limit";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { openStore } from "./store.ts";
-import { answer, extract } from "./rag.ts";
+import { connect, type Database } from "./db.ts";
+import OpenAI from "openai";
+import { intelligence, extract, passages, empty } from "./rag.ts";
 const derive = promisify(scrypt);
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
-export function createApp(path: string) {
-  const { db, replace, search } = openStore(path);
+export function createApp(db: Database, ai: ReturnType<typeof intelligence>) {
+  async function one(sql: string, ...params: unknown[]) {
+    return (await db.query(sql, params)).rows[0];
+  }
   const app = express();
+  if (process.env.RAILWAY_ENVIRONMENT_ID) app.set("trust proxy", 1);
+  app.get("/health", async (_, res) => {
+    await db.query("select 1 from lens.docs limit 0");
+    res.json({ ok: true });
+  });
   app.disable("x-powered-by");
   app.use(express.static("../web/out"));
   app.use(
@@ -34,13 +42,11 @@ export function createApp(path: string) {
         password.length < 10 ||
         password.length > 256
       )
-        return res
-          .status(400)
-          .json({
-            error: "Enter a valid email and a 10–256 character password.",
-          });
+        return res.status(400).json({
+          error: "Enter a valid email and a 10–256 character password.",
+        });
       const address = email.toLowerCase();
-      let user = db.prepare("SELECT * FROM users WHERE email=?").get(address);
+      let user = await one("SELECT * FROM lens.users WHERE email=$1", address);
       const signup = req.path === "/api/signup";
       const salt =
         !signup && user
@@ -48,11 +54,11 @@ export function createApp(path: string) {
           : randomBytes(16).toString("hex");
       const hash = (await derive(password, salt, 64)) as Buffer;
       if (signup) {
-        user = db
-          .prepare(
-            "INSERT OR IGNORE INTO users(email,password) VALUES(?,?) RETURNING id",
-          )
-          .get(address, salt + "." + hash.toString("hex"));
+        user = await one(
+          "insert into lens.users(email,password) values($1,$2) on conflict do nothing returning id",
+          address,
+          salt + "." + hash.toString("hex"),
+        );
         if (!user)
           return res
             .status(409)
@@ -69,80 +75,116 @@ export function createApp(path: string) {
           .json({ error: "Check your email and password." });
       const token = randomBytes(32).toString("hex");
       const ttl = 86400000;
-      db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
-      db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
-        digest(token),
-        user.id,
-        Date.now() + ttl,
+      await db.query("delete from lens.sessions where expires<=now()");
+      await db.query(
+        "insert into lens.sessions values($1,$2,now()+interval '24 hours')",
+        [digest(token), user.id],
       );
       res
         .cookie("sid", token, {
           httpOnly: true,
           sameSite: "strict",
-          secure: process.env.HTTPS === "1",
+          secure: process.env.NODE_ENV === "production",
           maxAge: ttl,
         })
         .json({ email: address });
     },
   );
-  app.use("/api", (req, res, next) => {
+  app.use("/api", async (req, res, next) => {
     const key = digest(
       req.headers.cookie?.match(/(?:^|; *)sid=([a-f0-9]{64})/)?.[1] ?? "",
     );
-    const session = db
-      .prepare(
-        "SELECT owner,email FROM sessions JOIN users ON users.id=owner WHERE token=? AND expires>?",
-      )
-      .get(key, Date.now());
+    const session = await one(
+      "select owner,email from lens.sessions join lens.users on users.id=owner where token=$1 and expires>now()",
+      key,
+    );
     if (!session) return res.sendStatus(401);
     res.locals = { ...session, key };
     next();
   });
-  app.post("/api/logout", (_, res) => {
-    db.prepare("DELETE FROM sessions WHERE token=?").run(res.locals.key);
+  app.post("/api/logout", async (_, res) => {
+    await db.query("delete from lens.sessions where token=$1", [
+      res.locals.key,
+    ]);
     res.clearCookie("sid").sendStatus(204);
   });
-  app.get("/api/docs", (_, res) =>
+  app.get("/api/docs", async (_, res) =>
     res.json({
       email: res.locals.email,
-      ai: !!process.env.OLLAMA_URL,
-      docs: db
-        .prepare("SELECT id,name FROM docs WHERE owner=? ORDER BY rowid DESC")
-        .all(res.locals.owner),
+      docs: (
+        await db.query(
+          "select id,name from lens.docs where owner=$1 order by created desc",
+          [res.locals.owner],
+        )
+      ).rows,
     }),
   );
-  app.delete("/api/docs/:id", (req, res) => {
-    const result = db
-      .prepare("DELETE FROM docs WHERE owner=? AND id=?")
-      .run(res.locals.owner, req.params.id);
-    res.sendStatus(result.changes ? 204 : 404);
+  app.delete("/api/docs/:id", async (req, res) => {
+    const deleted = await one(
+      "delete from lens.docs where owner=$1 and id=$2 returning id",
+      res.locals.owner,
+      req.params.id,
+    );
+    res.sendStatus(deleted ? 204 : 404);
   });
   app.post(
     "/api/docs",
     rateLimit({ limit: 20, windowMs: 60000 }),
     multer({
-      limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 },
+      limits: {
+        fileSize: 20 * 1024 * 1024,
+        files: 1,
+        fields: 1,
+        fieldSize: 64,
+      },
     }).single("file"),
     async (req, res) => {
+      if (!req.file) return res.sendStatus(400);
+      const name = Buffer.from(req.file.originalname, "latin1")
+        .toString("utf8")
+        .normalize();
+      const owner = res.locals.owner;
+      const version = req.body.version || null;
+      const old = await one(
+        "select id from lens.docs where owner=$1 and name=$2",
+        owner,
+        name,
+      );
+      if ((old?.id ?? null) !== version)
+        return res
+          .status(409)
+          .json({ error: "File changed. Reload before replacing." });
+      let pages: string[];
       try {
-        const file = req.file!;
-        const name = Buffer.from(file.originalname, "latin1")
-          .toString("utf8")
-          .normalize();
-        const pages = await extract(name, file.buffer);
-        if (pages.join("").length > 3000000) throw Error();
-        res.json({
-          ...replace(res.locals.owner, name, pages),
-          blank: pages.filter((p) => !p.trim()).length,
-        });
+        pages = await extract(name, req.file.buffer);
       } catch {
-        res
+        return res
+          .status(422)
+          .json({
+            error: "Use a readable PDF up to 500 pages or a UTF-8 TXT file.",
+          });
+      }
+      const parts = passages(pages);
+      if (!parts.length || parts.length > 1000)
+        return res
           .status(422)
           .json({
             error:
-              "Use a readable text PDF or UTF-8 TXT, up to 500 pages and 3 million characters. Scans require OCR.",
+              "No readable text or over 1,000 passages. Try OCR or split this file.",
           });
-      }
+      const vectors = await ai.embed(parts.map((p) => p.body));
+      const saved = await one(
+        "select lens.replace_document($1,$2,$3,$4) as id",
+        owner,
+        name,
+        version,
+        JSON.stringify(parts.map((p, i) => ({ ...p, embedding: vectors[i] }))),
+      );
+      res.json({
+        ...saved,
+        name,
+        blank: pages.filter((p) => !p.trim()).length,
+      });
     },
   );
   app.post(
@@ -153,35 +195,53 @@ export function createApp(path: string) {
       if (typeof q !== "string" || !q.trim() || q.length > 1000)
         return res.sendStatus(400);
       const owner = res.locals.owner;
-      const hits = search(owner, q);
-      const result = await answer(q, hits);
+      if (!(await one("select 1 from lens.docs where owner=$1 limit 1", owner)))
+        return res.json(empty);
+      const [vector] = await ai.embed([q]);
+      const hits = (
+        await db.query("select * from lens.retrieve($1,$2,$3)", [
+          owner,
+          q,
+          JSON.stringify(vector),
+        ])
+      ).rows;
+      const result = await ai.answer(q, hits);
+      const ids = [...new Set(hits.map((h) => h.id))];
       if (
-        hits.some(
-          (h) =>
-            !db
-              .prepare("SELECT 1 FROM docs WHERE owner=? AND id=?")
-              .get(owner, h.id),
-        )
+        (
+          await db.query(
+            "select id from lens.docs where owner=$1 and id=any($2::uuid[])",
+            [owner, ids],
+          )
+        ).rows.length !== ids.length
       )
         return res.status(409).json({ error: "Documents changed. Ask again." });
       res.json(result);
     },
   );
   const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err.code === "P0002")
+      return void res
+        .status(409)
+        .json({ error: "File changed. Reload and retry." });
     if (err instanceof multer.MulterError)
       return void res
         .status(413)
         .json({ error: "Upload one file up to 20 MB." });
     res
       .status(503)
-      .json({ error: "Request failed. Check the local service and retry." });
+      .json({ error: "Request failed. Check the service and retry." });
   };
   app.use(errors);
   return app;
 }
-if (import.meta.main)
-  createApp(process.env.DB_PATH || "lens.sqlite").listen(
-    3000,
-    process.env.HOST || "127.0.0.1",
-    () => console.log("http://localhost:3000"),
-  );
+if (import.meta.main) {
+  if (!process.env.OPENAI_API_KEY) throw Error("Set OPENAI_API_KEY");
+  const pool = connect();
+  pool.on("error", () => console.error("Database connection failed"));
+  const port = Number(process.env.PORT || 3000);
+  createApp(
+    pool,
+    intelligence(new OpenAI({ maxRetries: 1, timeout: 45000 })),
+  ).listen(port, "0.0.0.0", () => console.log("Listening on port " + port));
+}
