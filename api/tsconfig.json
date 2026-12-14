@@ -1,1 +1,1 @@
-{"compilerOptions":{"types":["node"],"target":"ES2023","module":"NodeNext","strict":true,"skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true}}
+{"compilerOptions":{"types":["node"],"typeRoots":["./node_modules/@types","../node_modules/@types"],"target":"ES2023","module":"NodeNext","strict":true,"skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true}}
