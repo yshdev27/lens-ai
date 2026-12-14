@@ -2,8 +2,8 @@ import { localSearch } from "./preview.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, temporaryDatabase } from "./fixtures.ts";
-import { refusal } from "./rag.ts";
-test("Postgres and OpenAI API contract", async (t) => {
+import { refusal, padVector } from "./rag.ts";
+test("Postgres and Groq chat contract", async (t) => {
   const { db, state, app } = await fixture();
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -163,4 +163,13 @@ test("a late upload cannot overwrite a newer revision or restore a deleted file"
   await assert.rejects(publish(current, "late revision"), { code: "P0002" });
   assert.equal((await db.query("select id from lens.docs")).rows.length, 0);
   assert.equal((await db.query("select id from lens.chunks")).rows.length, 0);
+});
+
+test("MiniLM embeddings fit the deployed column without changing coordinates", () => {
+  const input = Array.from({ length: 384 }, (_, i) => i / 384);
+  const row = padVector(input);
+  assert.equal(row.length, 1536);
+  assert.deepEqual(row.slice(0, 384), input);
+  assert.ok(row.slice(384).every((x) => x === 0));
+  assert.throws(() => padVector([1]));
 });

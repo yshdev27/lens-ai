@@ -19,23 +19,16 @@ export async function fixture() {
   const state = { fake: false, beforeReply: async () => {}, failEmbed: false };
   const client = new OpenAI({
     apiKey: "fixture",
+    baseURL: "https://api.groq.com/openai/v1",
     maxRetries: 0,
     fetch: async (url, init) => {
       const body = JSON.parse(String(init?.body));
-      if (String(url).endsWith("/embeddings")) {
-        if (state.failEmbed)
-          return Response.json(
-            { error: { message: "fixture failure" } },
-            { status: 503 },
-          );
-        return Response.json({
-          data: body.input.map((_: string, index: number) => ({
-            index,
-            embedding: Array(1536).fill(0.01),
-          })),
-        });
-      }
-      if (body.store !== false || body.response_format.type !== "json_schema")
+      if (
+        !String(url).startsWith(
+          "https://api.groq.com/openai/v1/chat/completions",
+        ) ||
+        body.response_format.type !== "json_schema"
+      )
         throw Error();
       const { question, passages } = JSON.parse(body.messages[1].content);
       const sentence = passages[0].text;
@@ -60,5 +53,16 @@ export async function fixture() {
       });
     },
   });
-  return { db, state, app: createApp(db, intelligence(client), true) };
+  return {
+    db,
+    state,
+    app: createApp(
+      db,
+      intelligence(client, async (input) => {
+        if (state.failEmbed) throw Error("fixture failure");
+        return input.map(() => Array(1536).fill(0.01));
+      }),
+      true,
+    ),
+  };
 }

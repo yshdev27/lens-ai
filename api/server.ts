@@ -187,7 +187,14 @@ export function createApp(
         return res.status(429).json({
           error: "Daily upload limit reached. Try again after midnight UTC.",
         });
-      const vectors = await ai.embed(parts.map((p) => p.body));
+      const vectors = await ai
+        .embed(parts.map((p) => p.body))
+        .catch(() => null);
+      if (!vectors)
+        return res.status(503).json({
+          error:
+            "Local embedding failed. Check the MiniLM model download and available memory.",
+        });
       const saved = await one(
         "select lens.replace_document($1,$2,$3,$4) as id",
         owner,
@@ -239,6 +246,20 @@ export function createApp(
     },
   );
   const errors: express.ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof OpenAI.APIError) {
+      if (err.status === 429)
+        return void res
+          .status(429)
+          .json({ error: "Groq rate limit reached. Please retry later." });
+      if (err.status === 401)
+        return void res
+          .status(503)
+          .json({ error: "Groq rejected the server API key." });
+      return void res.status(502).json({
+        error:
+          "Groq request failed. Check the model and provider availability.",
+      });
+    }
     if (err.code === "P0002")
       return void res
         .status(409)
@@ -255,12 +276,19 @@ export function createApp(
   return app;
 }
 if (import.meta.main) {
-  if (!process.env.OPENAI_API_KEY) throw Error("Set OPENAI_API_KEY");
+  if (!process.env.GROQ_API_KEY) throw Error("Set GROQ_API_KEY");
   const pool = connect();
   pool.on("error", () => console.error("Database connection failed"));
   const port = Number(process.env.PORT || 3000);
   createApp(
     pool,
-    intelligence(new OpenAI({ maxRetries: 1, timeout: 45000 })),
+    intelligence(
+      new OpenAI({
+        apiKey: process.env.GROQ_API_KEY,
+        baseURL: "https://api.groq.com/openai/v1",
+        maxRetries: 1,
+        timeout: 45000,
+      }),
+    ),
   ).listen(port, "0.0.0.0", () => console.log("Listening on port " + port));
 }
